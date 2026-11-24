@@ -131,6 +131,35 @@ export function randomizeOgTeams(players, numOfTeams) {
   return ogTeams;
 }
 
+function splitPoolIntoTeams(players, numOfTeams) {
+  if (numOfTeams <= 0) return [];
+  if (numOfTeams === 1) return [[...players]];
+  return randomizeTeams(players, numOfTeams);
+}
+
+export function randomizeWedVsRestTeams(players, numOfTeams) {
+  if (numOfTeams < 2) {
+    throw new Error('Number of teams must be at least 2');
+  }
+
+  const wedPlayers = players.filter((p) => p.user?.wedGroup === true);
+  const restPlayers = players.filter((p) => p.user?.wedGroup !== true);
+
+  if (!wedPlayers.length || !restPlayers.length) {
+    return randomizeTeams(players, numOfTeams);
+  }
+
+  const wedTeamCount = Math.min(
+    numOfTeams - 1,
+    Math.max(1, Math.round((numOfTeams * wedPlayers.length) / players.length)),
+  );
+
+  return [
+    ...splitPoolIntoTeams(wedPlayers, wedTeamCount),
+    ...splitPoolIntoTeams(restPlayers, numOfTeams - wedTeamCount),
+  ];
+}
+
 function countPositionOnTeam(team, position) {
   return team.filter((player) => getPlayerPosition(player) === position).length;
 }

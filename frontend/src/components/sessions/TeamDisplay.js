@@ -15,6 +15,7 @@ import { DUMMY_ATTENDEES } from '@/lib/constants';
 import {
   randomizeTeams,
   randomizeOgTeams,
+  randomizeWedVsRestTeams,
   fillTeamsRoundRobin,
   shuffleArray,
 } from '@/lib/teamRandomizer';
@@ -156,7 +157,7 @@ const TeamDisplay = ({ sessionId }) => {
   const [lockedTeamsData, setLockedTeamsData] = useState(null);
   const [activeId, setActiveId] = useState(null);
   const [matchups, setMatchups] = useState([]);
-  const [randomizeByCore, setRandomizeByCore] = useState(false);
+  const [randomizeMode, setRandomizeMode] = useState('default');
   const [sending, setSending] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
 
@@ -396,8 +397,12 @@ const TeamDisplay = ({ sessionId }) => {
     setShowTeams(true);
 
     let teams;
-    if (randomizeByCore) {
+    if (randomizeMode === 'coreRandom') {
       teams = randomizeOgTeams(yesAttendances, numTeams).map(shuffleArray);
+    } else if (randomizeMode === 'wedVsRest') {
+      teams = randomizeWedVsRestTeams(yesAttendances, numTeams).map(
+        shuffleArray,
+      );
     } else {
       teams = randomizeTeams(yesAttendances, numTeams).map(shuffleArray);
     }
@@ -699,13 +704,12 @@ const TeamDisplay = ({ sessionId }) => {
                 </button>
                 <select
                   className={styles.randomizeByBar}
-                  value={randomizeByCore ? 'coreRandom' : 'default'}
-                  onChange={(e) =>
-                    setRandomizeByCore(e.target.value === 'coreRandom')
-                  }
+                  value={randomizeMode}
+                  onChange={(e) => setRandomizeMode(e.target.value)}
                 >
                   <option value='default'>Default</option>
                   <option value='coreRandom'>OG Group Priority</option>
+                  <option value='wedVsRest'>Wed Group vs Rest</option>
                 </select>
               </div>
             </div>

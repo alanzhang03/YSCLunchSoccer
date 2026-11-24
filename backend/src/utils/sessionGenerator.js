@@ -105,7 +105,7 @@ export async function sessionGenerator() {
               startTime: '11:30 AM',
               endTime: '1:05 PM',
               timezone: 'EST',
-              group: dayOfWeek === 3 ? 'wedGroup' : '',
+              group: '',
             },
           });
           sessionsCreated++;

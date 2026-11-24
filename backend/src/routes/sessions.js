@@ -17,6 +17,7 @@ const publicUserSelect = {
   skill: true,
   position: true,
   ogGroup: true,
+  wedGroup: true,
   avatarUrl: true,
 };
 
