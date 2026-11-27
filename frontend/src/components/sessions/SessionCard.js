@@ -297,11 +297,14 @@ const SessionCard = ({ sessionData, onAttendanceUpdate, onDelete }) => {
   const statusMessage = getStatusMessage(user, currentStatus);
 
   const spotsLeft = MAX_ATTENDANCE - yesCount;
-  const promptLabel = currentStatus
-    ? null
-    : spotsLeft > 0 && spotsLeft <= 5
-      ? `Almost full — ${spotsLeft} ${spotsLeft === 1 ? 'spot' : 'spots'} left`
-      : 'Are you playing?';
+  const isFull = yesCount >= MAX_ATTENDANCE;
+  const showFullNotice = isFull && currentStatus !== 'yes';
+  const promptLabel =
+    currentStatus || showFullNotice
+      ? null
+      : spotsLeft > 0 && spotsLeft <= 5
+        ? `Almost full — ${spotsLeft} ${spotsLeft === 1 ? 'spot' : 'spots'} left`
+        : 'Are you playing?';
 
   if (!transformedData) {
     return <div>Loading session...</div>;
@@ -374,6 +377,17 @@ const SessionCard = ({ sessionData, onAttendanceUpdate, onDelete }) => {
           <span className={styles.statusText}>{statusMessage}</span>
         </div>
       )}
+      {showFullNotice && (
+        <div
+          className={`${styles.statusIndicator} ${styles.statusFull}`}
+          role='status'
+        >
+          <span className={styles.statusText}>
+            This session is full ({MAX_ATTENDANCE}/{MAX_ATTENDANCE}). New
+            sign-ups are closed unless someone drops out.
+          </span>
+        </div>
+      )}
       {transformedData.teamsLocked && (
         <Link
           href={`/sessions/${sessionData.id}`}
@@ -405,7 +419,7 @@ const SessionCard = ({ sessionData, onAttendanceUpdate, onDelete }) => {
           onSend={handleAttendance}
           currentStatus={currentStatus}
           disabled={isSubmitting}
-          yesDisabled={yesCount >= MAX_ATTENDANCE && currentStatus !== 'yes'}
+          yesDisabled={showFullNotice}
           promptLabel={promptLabel}
         />
       ) : (
