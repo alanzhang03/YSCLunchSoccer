@@ -8,6 +8,11 @@ import {
 import { getSession } from '../utils/getSession.js';
 import redis from '../lib/redis.js';
 import { strictLimiter } from '../middleware/rateLimiter.js';
+import {
+  WAITLIST_STATUS,
+  promoteFromWaitlist,
+  resolveRsvpStatus,
+} from '../lib/waitlist.js';
 
 const router = Router();
 
@@ -23,6 +28,47 @@ const publicUserSelect = {
 
 async function invalidateSessionsCache() {
   await redis.del('sessions:all');
+}
+
+async function upsertRsvp(tx, session, userId, requestedStatus, userSelect) {
+  let existing = await tx.attendance.findFirst({
+    where: { sessionId: session.id, userId },
+  });
+  const ownsExisting = Boolean(existing);
+
+  if (!existing) {
+    existing = await tx.attendance.findFirst({
+      where: { sessionId: session.id, userId: null },
+    });
+  }
+
+  const status = await resolveRsvpStatus(
+    tx,
+    session,
+    requestedStatus,
+    ownsExisting ? existing : null,
+  );
+  const include = { user: { select: userSelect } };
+
+  if (ownsExisting && existing.status === status) {
+    const attendance = await tx.attendance.findUnique({
+      where: { id: existing.id },
+      include,
+    });
+    return { attendance };
+  }
+
+  const attendance = existing
+    ? await tx.attendance.update({
+        where: { id: existing.id },
+        data: { status, userId },
+        include,
+      })
+    : await tx.attendance.create({
+        data: { sessionId: session.id, userId, status },
+        include,
+      });
+  return { attendance };
 }
 
 router.get('/', async (req, res) => {
@@ -157,6 +203,17 @@ router.post(
       const dbUser = req.dbUser;
       const { sessionIds, status } = req.body;
 
+      if (!Array.isArray(sessionIds) || sessionIds.length === 0) {
+        return res
+          .status(400)
+          .json({ error: 'sessionIds must be a non-empty array' });
+      }
+      if (!['yes', 'no', 'maybe'].includes(status)) {
+        return res
+          .status(400)
+          .json({ error: 'Status must be yes, no, or maybe' });
+      }
+
       const sessions = await prisma.session.findMany({
         where: { id: { in: sessionIds } },
       });
@@ -164,54 +221,21 @@ router.post(
       const attendances = await prisma.$transaction(async (tx) => {
         const results = [];
 
-        for (const sessionId of sessionIds) {
-          let existing = await tx.attendance.findFirst({
-            where: { sessionId, userId: dbUser.id },
-          });
-
-          if (!existing) {
-            const nullUserAttendance = await tx.attendance.findFirst({
-              where: { sessionId, userId: null },
-            });
-            if (nullUserAttendance) {
-              existing = nullUserAttendance;
-            }
-          }
-
-          let attendance;
-          if (existing) {
-            attendance = await tx.attendance.update({
-              where: { id: existing.id },
-              data: { status, userId: dbUser.id },
-              include: {
-                user: {
-                  select: {
-                    id: true,
-                    name: true,
-                    email: true,
-                    skill: true,
-                    position: true,
-                  },
-                },
-              },
-            });
-          } else {
-            attendance = await tx.attendance.create({
-              data: { sessionId, userId: dbUser.id, status },
-              include: {
-                user: {
-                  select: {
-                    id: true,
-                    name: true,
-                    email: true,
-                    skill: true,
-                    position: true,
-                  },
-                },
-              },
-            });
-          }
-
+        for (const session of sessions) {
+          const { attendance } = await upsertRsvp(
+            tx,
+            session,
+            dbUser.id,
+            status,
+            {
+              id: true,
+              name: true,
+              email: true,
+              skill: true,
+              position: true,
+            },
+          );
+          await promoteFromWaitlist(tx, session.id);
           results.push(attendance);
         }
 
@@ -296,65 +320,22 @@ router.post('/:id/attend', strictLimiter, authenticateUser, loadDbUser, async (r
     const session = await getSession(sessionId);
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
-    let existingAttendance = await prisma.attendance.findFirst({
-      where: {
-        sessionId: sessionId,
-        userId: dbUser.id,
-      },
+    const attendance = await prisma.$transaction(async (tx) => {
+      const { attendance } = await upsertRsvp(tx, session, dbUser.id, status, {
+        id: true,
+        name: true,
+        email: true,
+      });
+      await promoteFromWaitlist(tx, sessionId);
+      return attendance;
     });
 
-    if (!existingAttendance) {
-      const nullUserIdAttendance = await prisma.attendance.findFirst({
-        where: {
-          sessionId: sessionId,
-          userId: null,
-        },
-      });
-
-      if (nullUserIdAttendance) {
-        existingAttendance = nullUserIdAttendance;
-      }
-    }
-
-    let attendance;
-    if (existingAttendance) {
-      attendance = await prisma.attendance.update({
-        where: { id: existingAttendance.id },
-        data: {
-          status: status,
-          userId: dbUser.id,
-        },
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-            },
-          },
-        },
-      });
-    } else {
-      attendance = await prisma.attendance.create({
-        data: {
-          sessionId: sessionId,
-          userId: dbUser.id,
-          status: status,
-        },
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-            },
-          },
-        },
-      });
-    }
-
     await invalidateSessionsCache();
-    res.json({ success: true, attendance });
+    res.json({
+      success: true,
+      attendance,
+      waitlisted: attendance.status === WAITLIST_STATUS,
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -377,6 +358,7 @@ router.get('/:id/attendances', async (req, res) => {
       yes: attendances.filter((a) => a.status === 'yes').length,
       no: attendances.filter((a) => a.status === 'no').length,
       maybe: attendances.filter((a) => a.status === 'maybe').length,
+      waitlist: attendances.filter((a) => a.status === WAITLIST_STATUS).length,
     };
 
     res.json({ attendances, counts });
@@ -448,11 +430,15 @@ router.post(
         });
       }
 
-      const result = await prisma.attendance.deleteMany({
-        where: {
-          id: { in: attendanceIds },
-          sessionId: sessionId,
-        },
+      const result = await prisma.$transaction(async (tx) => {
+        const deleted = await tx.attendance.deleteMany({
+          where: {
+            id: { in: attendanceIds },
+            sessionId: sessionId,
+          },
+        });
+        await promoteFromWaitlist(tx, sessionId);
+        return deleted;
       });
 
       await invalidateSessionsCache();
@@ -461,6 +447,41 @@ router.post(
         deletedCount: result.count,
         deletedIds: attendanceIds,
       });
+    } catch (error) {
+      res.status(500).json({ error: error.message });
+    }
+  },
+);
+
+router.post(
+  '/:id/waitlist/:attendanceId/promote',
+  authenticateUser,
+  loadDbUser,
+  requireAdmin,
+  async (req, res) => {
+    try {
+      const { id: sessionId, attendanceId } = req.params;
+
+      const attendance = await prisma.attendance.findFirst({
+        where: { id: attendanceId, sessionId },
+      });
+      if (!attendance) {
+        return res.status(404).json({ error: 'Attendance not found' });
+      }
+      if (attendance.status !== WAITLIST_STATUS) {
+        return res
+          .status(400)
+          .json({ error: 'This player is not on the waitlist' });
+      }
+
+      const updated = await prisma.attendance.update({
+        where: { id: attendanceId },
+        data: { status: 'yes' },
+        include: { user: { select: publicUserSelect } },
+      });
+
+      await invalidateSessionsCache();
+      res.json({ success: true, attendance: updated });
     } catch (error) {
       res.status(500).json({ error: error.message });
     }

@@ -1,0 +1,54 @@
+.page {
+  flex: 1;
+  width: 100%;
+  padding: 2rem 1.5rem;
+  background: linear-gradient(135deg, #0f4c75 0%, #1f73b7 50%, #3282b8 100%);
+}
+
+.content {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.panel {
+  margin-bottom: 1rem;
+  padding: 1.25rem 1.5rem;
+  border-radius: 12px;
+  background: white;
+  color: #1f2937;
+
+  h1 {
+    margin: 0;
+    font-size: 1.5rem;
+  }
+
+  p {
+    margin: 0.25rem 0 1rem;
+  }
+}
+
+.controls,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+
+  button,
+  select {
+    padding: 0.5rem 0.75rem;
+    font: inherit;
+  }
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+}
+
+.actions {
+  margin-bottom: 1rem;
+}

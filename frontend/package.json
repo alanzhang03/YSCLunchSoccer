@@ -26,6 +26,7 @@
     "stripe": "^20.1.2"
   },
   "devDependencies": {
+    "baseline-browser-mapping": "^2.11.46",
     "eslint": "^9",
     "eslint-config-next": "16.0.7"
   }

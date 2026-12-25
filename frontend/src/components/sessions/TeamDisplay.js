@@ -10,7 +10,9 @@ import {
   updateShowTeams,
   lockTeams,
   sendSmsToAttendees,
+  promoteFromWaitlist,
 } from '@/lib/api';
+import { getWaitlist } from '@/lib/waitlist';
 import { DUMMY_ATTENDEES } from '@/lib/constants';
 import {
   randomizeTeams,
@@ -160,6 +162,7 @@ const TeamDisplay = ({ sessionId }) => {
   const [randomizeMode, setRandomizeMode] = useState('default');
   const [sending, setSending] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [promotingId, setPromotingId] = useState(null);
 
   const buildDefaultMatchups = (numTeams) => {
     const defaultFields = [
@@ -278,6 +281,22 @@ const TeamDisplay = ({ sessionId }) => {
   const yesAttendances = allAttendances?.filter(
     (attendes) => attendes.status === 'yes',
   );
+  const waitlist = getWaitlist(allAttendances);
+
+  const handlePromote = async (attendance) => {
+    if (!isAdmin || promotingId) return;
+    try {
+      setPromotingId(attendance.id);
+      await promoteFromWaitlist(sessionId, attendance.id);
+      const attendancesResult = await getSessionAttendances(sessionId);
+      setAttendes(attendancesResult.attendances);
+    } catch (err) {
+      console.error('Failed to promote from waitlist:', err);
+      alert(err.message || 'Failed to add player from waitlist');
+    } finally {
+      setPromotingId(null);
+    }
+  };
 
   const showTeamsSection = async () => {
     const newShowTeams = !showTeams;
@@ -969,6 +988,50 @@ const TeamDisplay = ({ sessionId }) => {
               back then!
             </p>
           </div>
+        )}
+        {waitlist.length > 0 && (
+          <section className={styles.waitlistSection} aria-label='Waitlist'>
+            <div className={styles.waitlistHeader}>
+              <h2 className={styles.waitlistTitle}>Waitlist</h2>
+              <span className={styles.waitlistCount}>
+                {waitlist.length} waiting
+              </span>
+            </div>
+            <p className={styles.waitlistHint}>
+              {lockedTeamsData
+                ? 'These players signed up after teams were picked.'
+                : 'These players signed up after the session filled up.'}
+              {isAdmin
+                ? ' Adding one puts them on the smallest team.'
+                : ' An admin will add them if a spot opens up.'}
+            </p>
+            <ol className={styles.waitlistList}>
+              {waitlist.map((player, index) => (
+                <li key={player.id} className={styles.waitlistItem}>
+                  <span className={styles.waitlistPosition}>{index + 1}</span>
+                  <PlayerLink
+                    userId={player.user?.id ?? player.userId}
+                    className={styles.playerIdentity}
+                  >
+                    <Avatar user={player.user ?? player} size={20} />
+                    <span className={styles.playerName}>
+                      {player.user?.name || player.name}
+                    </span>
+                  </PlayerLink>
+                  {isAdmin && (
+                    <button
+                      type='button'
+                      className={styles.waitlistPromote}
+                      onClick={() => handlePromote(player)}
+                      disabled={promotingId !== null}
+                    >
+                      {promotingId === player.id ? 'Adding…' : 'Add to game'}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
         )}
         {isAdmin && lockedTeamsData && showTeams && (
           <div className={styles.sendTextContainer}>

@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import styles from './SessionCard.module.scss';
 import Avatar from '@/components/ui/Avatar';
 import PlayerLink from '@/components/ui/PlayerLink';
-import { deleteAttendances } from '@/lib/api';
+import { deleteAttendances, promoteFromWaitlist } from '@/lib/api';
+import { getWaitlist } from '@/lib/waitlist';
 import { DUMMY_USERS, PAYMENTS_ENABLED } from '@/lib/constants';
 
 const USE_DUMMY_DATA = false;
@@ -30,7 +31,7 @@ const generateDummyAttendances = () => {
     status: 'no',
   }));
 
-  return { yes: dummyYes, maybe: dummyMaybe, no: dummyNo };
+  return { yes: dummyYes, maybe: dummyMaybe, no: dummyNo, waitlist: [] };
 };
 
 const getAttendanceList = (sessionData) => {
@@ -46,6 +47,7 @@ const getAttendanceList = (sessionData) => {
     yes: sessionData.attendances.filter((a) => a.status === 'yes'),
     no: sessionData.attendances.filter((a) => a.status === 'no'),
     maybe: sessionData.attendances.filter((a) => a.status === 'maybe'),
+    waitlist: getWaitlist(sessionData.attendances),
   };
 };
 
@@ -58,9 +60,11 @@ const AttendanceSection = ({
 }) => {
   const [expandedSections, setExpandedSections] = useState({
     yes: false,
+    waitlist: false,
     maybe: false,
     no: false,
   });
+  const [promotingId, setPromotingId] = useState(null);
   const [isRemoveMode, setIsRemoveMode] = useState(false);
   const [selectedAttendanceIds, setSelectedAttendanceIds] = useState(new Set());
   const [isDeletingAttendances, setIsDeletingAttendances] = useState(false);
@@ -118,6 +122,28 @@ const AttendanceSection = ({
     }
   };
 
+  const handlePromote = async (attendance) => {
+    if (!isAdmin || promotingId) return;
+    const name = attendance.user?.name ?? 'this player';
+    const confirmed = window.confirm(
+      sessionData.teamsLocked
+        ? `Add ${name} to the game? They'll be placed on the smallest team.`
+        : `Add ${name} to the game?`,
+    );
+    if (!confirmed) return;
+
+    try {
+      setPromotingId(attendance.id);
+      await promoteFromWaitlist(sessionData.id, attendance.id);
+      if (onAttendanceUpdate) setTimeout(() => onAttendanceUpdate(), 100);
+    } catch (error) {
+      console.error('Error promoting from waitlist:', error);
+      alert(error.message || 'Failed to add player from waitlist');
+    } finally {
+      setPromotingId(null);
+    }
+  };
+
   const renderAttendanceItems = (attendances, section) => {
     if (!attendances || attendances.length === 0) return null;
 
@@ -129,7 +155,7 @@ const AttendanceSection = ({
 
     return (
       <>
-        {displayedAttendances.map((attendance) => {
+        {displayedAttendances.map((attendance, index) => {
           const userHasPaid = isAdmin && allPaymentStatuses[attendance.userId];
 
           return (
@@ -152,6 +178,9 @@ const AttendanceSection = ({
                 />
               )}
 
+              {section === 'waitlist' && (
+                <span className={styles.waitlistPosition}>#{index + 1}</span>
+              )}
               <span className={styles.attendeeName}>
                 <PlayerLink
                   userId={isRemoveMode ? null : attendance.userId}
@@ -183,6 +212,19 @@ const AttendanceSection = ({
                 >
                   {userHasPaid ? 'Paid ✓' : 'Not paid ✗'}
                 </span>
+              )}
+              {section === 'waitlist' && isAdmin && !isRemoveMode && (
+                <button
+                  type='button'
+                  className={styles.promoteButton}
+                  disabled={promotingId !== null}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlePromote(attendance);
+                  }}
+                >
+                  {promotingId === attendance.id ? 'Adding…' : 'Add to game'}
+                </button>
               )}
             </div>
           );
@@ -254,6 +296,19 @@ const AttendanceSection = ({
           </div>
           <div className={styles.attendanceNames}>
             {renderAttendanceItems(attendanceList.yes, 'yes')}
+          </div>
+        </div>
+      )}
+
+      {attendanceList.waitlist.length > 0 && (
+        <div className={styles.attendanceGroup}>
+          <div className={styles.attendanceGroupHeader}>
+            <span className={styles.statusBadgeWaitlist}>
+              Waitlist ({attendanceList.waitlist.length})
+            </span>
+          </div>
+          <div className={styles.attendanceNames}>
+            {renderAttendanceItems(attendanceList.waitlist, 'waitlist')}
           </div>
         </div>
       )}

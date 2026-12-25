@@ -8,6 +8,9 @@ const MAX_AVATARS = 4;
 const RosterPreview = ({ attendances = [], expanded, onToggle }) => {
   const yes = attendances.filter((a) => a.status === 'yes');
   const maybeCount = attendances.filter((a) => a.status === 'maybe').length;
+  const waitlistCount = attendances.filter(
+    (a) => a.status === 'waitlist',
+  ).length;
 
   const shown = yes.slice(0, MAX_AVATARS);
   const overflow = yes.length - shown.length;
@@ -20,6 +23,8 @@ const RosterPreview = ({ attendances = [], expanded, onToggle }) => {
       aria-expanded={expanded}
       aria-label={`${yes.length} going${
         maybeCount > 0 ? `, ${maybeCount} maybe` : ''
+      }${
+        waitlistCount > 0 ? `, ${waitlistCount} on waitlist` : ''
       }. Show attendee list.`}
     >
       {yes.length > 0 && (
@@ -54,6 +59,7 @@ const RosterPreview = ({ attendances = [], expanded, onToggle }) => {
         {yes.length > 0 ? (
           <>
             <strong>{yes.length} going</strong>
+            {waitlistCount > 0 && ` · ${waitlistCount} waitlist`}
             {maybeCount > 0 && ` · ${maybeCount} maybe`}
           </>
         ) : (

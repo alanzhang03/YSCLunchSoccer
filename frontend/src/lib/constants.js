@@ -1,5 +1,7 @@
 export const PAYMENTS_ENABLED = false;
 
+export const MAX_ATTENDANCE = 50;
+
 const generateDummyAttendee = (
   index,
   name,

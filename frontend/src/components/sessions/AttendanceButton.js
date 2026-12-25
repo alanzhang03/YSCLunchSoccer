@@ -25,6 +25,7 @@ const AttendanceButton = ({
   disabled,
   yesDisabled,
   promptLabel,
+  willWaitlist,
 }) => {
   const handleClick = (status) => {
     if (disabled) return;
@@ -36,6 +37,14 @@ const AttendanceButton = ({
   };
 
   const isGoing = currentStatus === 'yes';
+  const isWaitlisted = currentStatus === 'waitlist';
+  const yesLabel = isGoing
+    ? 'Going'
+    : isWaitlisted
+      ? 'On waitlist'
+      : willWaitlist
+        ? 'Join waitlist'
+        : "I'm in";
 
   return (
     <div className={styles.attendanceButtonContainer}>
@@ -44,13 +53,13 @@ const AttendanceButton = ({
       <div className={styles.buttonRow}>
         <button
           className={`${styles.button} ${styles.buttonYes} ${
-            isGoing ? styles.active : ''
+            isGoing || isWaitlisted ? styles.active : ''
           }`}
           onClick={() => handleClick('yes')}
           disabled={disabled || yesDisabled}
         >
           {isGoing && <CheckIcon />}
-          <span className={styles.text}>{isGoing ? 'Going' : "I'm in"}</span>
+          <span className={styles.text}>{yesLabel}</span>
         </button>
         <button
           className={`${styles.button} ${styles.buttonMaybe} ${

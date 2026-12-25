@@ -17,9 +17,9 @@ import {
   sendSmsAfterDeleteSession,
 } from '@/lib/api';
 import Link from 'next/link';
-import { PAYMENTS_ENABLED } from '@/lib/constants';
+import { MAX_ATTENDANCE, PAYMENTS_ENABLED } from '@/lib/constants';
+import { WAITLIST_STATUS, getWaitlist } from '@/lib/waitlist';
 
-const MAX_ATTENDANCE = 50;
 const STRIPE_PRICE_ID = 'price_1SpsHRRf4ipOc26aE5FaWSMg';
 
 const transformSessionData = (session, yesCount) => {
@@ -101,12 +101,15 @@ const transformSessionData = (session, yesCount) => {
   };
 };
 
-const getStatusMessage = (user, currentStatus) => {
+const getStatusMessage = (user, currentStatus, waitlistPosition) => {
   if (!user || !currentStatus) return null;
   const messages = {
     yes: "You're attending!",
     no: "You can't make it",
     maybe: "You're a maybe",
+    [WAITLIST_STATUS]: waitlistPosition
+      ? `You're #${waitlistPosition} on the waitlist`
+      : "You're on the waitlist",
   };
   return messages[currentStatus];
 };
@@ -192,40 +195,41 @@ const SessionCard = ({ sessionData, onAttendanceUpdate, onDelete }) => {
   const handleAttendance = async (status) => {
     if (!sessionData || isSubmitting || !user) return;
 
-    if (
-      status === 'yes' &&
-      currentStatus !== 'yes' &&
-      yesCount >= MAX_ATTENDANCE
-    ) {
-      alert(`This session is full. Maximum capacity is ${MAX_ATTENDANCE}.`);
-      return;
-    }
-
     setIsSubmitting(true);
     const previousStatus = currentStatus;
+    const previousYesCount = yesCount;
 
-    setOptimisticStatus(status);
-    setCurrentStatus(status);
+    const expectedStatus =
+      status === 'yes' && willWaitlist ? WAITLIST_STATUS : status;
 
-    if (status === 'yes' && previousStatus !== 'yes') {
+    setOptimisticStatus(expectedStatus);
+    setCurrentStatus(expectedStatus);
+
+    if (expectedStatus === 'yes' && previousStatus !== 'yes') {
       setYesCount((prev) => prev + 1);
-    } else if (previousStatus === 'yes' && status !== 'yes') {
+    } else if (previousStatus === 'yes' && expectedStatus !== 'yes') {
       setYesCount((prev) => Math.max(0, prev - 1));
     }
 
     try {
-      await attendSession(sessionData.id, status);
+      const result = await attendSession(sessionData.id, status);
+      const savedStatus = result?.attendance?.status;
+      if (savedStatus && savedStatus !== expectedStatus) {
+        setOptimisticStatus(savedStatus);
+        setCurrentStatus(savedStatus);
+        setYesCount(
+          previousYesCount +
+            (savedStatus === 'yes' && previousStatus !== 'yes' ? 1 : 0) -
+            (previousStatus === 'yes' && savedStatus !== 'yes' ? 1 : 0),
+        );
+      }
       setTimeout(() => {
         if (onAttendanceUpdate) onAttendanceUpdate();
       }, 100);
     } catch (error) {
       setOptimisticStatus(null);
       setCurrentStatus(previousStatus);
-      if (status === 'yes' && previousStatus !== 'yes') {
-        setYesCount((prev) => Math.max(0, prev - 1));
-      } else if (previousStatus === 'yes' && status !== 'yes') {
-        setYesCount((prev) => prev + 1);
-      }
+      setYesCount(previousYesCount);
       alert('Failed to save your RSVP. Please try again.');
     } finally {
       setIsSubmitting(false);
@@ -294,13 +298,32 @@ const SessionCard = ({ sessionData, onAttendanceUpdate, onDelete }) => {
   };
 
   const transformedData = transformSessionData(sessionData, yesCount);
-  const statusMessage = getStatusMessage(user, currentStatus);
+
+  const waitlist = getWaitlist(sessionData?.attendances);
+  const waitlistIndex = user
+    ? waitlist.findIndex((a) => a.userId === user.id)
+    : -1;
+  const waitlistPosition = waitlistIndex === -1 ? null : waitlistIndex + 1;
+  const statusMessage = getStatusMessage(
+    user,
+    currentStatus,
+    waitlistPosition,
+  );
 
   const spotsLeft = MAX_ATTENDANCE - yesCount;
   const isFull = yesCount >= MAX_ATTENDANCE;
-  const showFullNotice = isFull && currentStatus !== 'yes';
+  const teamsRandomized = Boolean(
+    sessionData?.teamsLocked && sessionData?.lockedTeams,
+  );
+  const isWaitlisted = currentStatus === WAITLIST_STATUS;
+  const willWaitlist =
+    currentStatus !== 'yes' && (isWaitlisted || isFull || teamsRandomized);
+  const waitlistReason = teamsRandomized
+    ? 'Teams have already been picked.'
+    : `This session is full (${MAX_ATTENDANCE}/${MAX_ATTENDANCE}).`;
+  const showWaitlistNotice = willWaitlist && !isWaitlisted;
   const promptLabel =
-    currentStatus || showFullNotice
+    currentStatus || showWaitlistNotice
       ? null
       : spotsLeft > 0 && spotsLeft <= 5
         ? `Almost full — ${spotsLeft} ${spotsLeft === 1 ? 'spot' : 'spots'} left`
@@ -353,7 +376,7 @@ const SessionCard = ({ sessionData, onAttendanceUpdate, onDelete }) => {
           className={`${styles.statusIndicator} ${
             currentStatus === 'yes'
               ? styles.statusYes
-              : currentStatus === 'maybe'
+              : currentStatus === 'maybe' || isWaitlisted
                 ? styles.statusMaybe
                 : styles.statusNo
           }`}
@@ -377,14 +400,14 @@ const SessionCard = ({ sessionData, onAttendanceUpdate, onDelete }) => {
           <span className={styles.statusText}>{statusMessage}</span>
         </div>
       )}
-      {showFullNotice && (
+      {showWaitlistNotice && (
         <div
           className={`${styles.statusIndicator} ${styles.statusFull}`}
           role='status'
         >
           <span className={styles.statusText}>
-            This session is full ({MAX_ATTENDANCE}/{MAX_ATTENDANCE}). New
-            sign-ups are closed unless someone drops out.
+            {waitlistReason} You can still join the waitlist
+            {waitlist.length > 0 ? ` (${waitlist.length} waiting)` : ''}.
           </span>
         </div>
       )}
@@ -419,8 +442,8 @@ const SessionCard = ({ sessionData, onAttendanceUpdate, onDelete }) => {
           onSend={handleAttendance}
           currentStatus={currentStatus}
           disabled={isSubmitting}
-          yesDisabled={showFullNotice}
           promptLabel={promptLabel}
+          willWaitlist={willWaitlist}
         />
       ) : (
         <div className={styles.loginPrompt}>

@@ -227,6 +227,23 @@ export async function updateShowTeams(sessionId, showTeams) {
   return response.json();
 }
 
+export async function promoteFromWaitlist(sessionId, attendanceId) {
+  const response = await fetch(
+    `${API_BASE_URL}/sessions/${sessionId}/waitlist/${attendanceId}/promote`,
+    {
+      method: 'POST',
+      credentials: 'include',
+    },
+  );
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.error || 'Failed to add player from waitlist');
+  }
+
+  return response.json();
+}
+
 export async function updateTeamsLocked(sessionId, teamsLocked) {
   const response = await fetch(
     `${API_BASE_URL}/sessions/${sessionId}/teamsLocked`,
